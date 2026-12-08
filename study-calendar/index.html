@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study Calendar</title>
+<script src="/lib/chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1d2129; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2f6fd0; --accent-2:#2a9d8f; --warn:#d9485f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+  .wrap{max-width:1120px;margin:0 auto;padding:24px 20px 48px}
+  h1{font-size:22px;margin:0 0 2px;font-weight:650}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .tile .k{color:var(--muted);font-size:12px;margin-bottom:6px}
+  .tile .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  .card h2{font-size:14px;font-weight:600;margin:0 0 12px;color:#374151}
+  .form{display:grid;grid-template-columns:150px 1fr 120px 120px auto;gap:10px;align-items:end}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;background:#fff;color:var(--ink)}
+  input:focus{outline:2px solid #bfd4f5;border-color:var(--accent)}
+  button{padding:8px 16px;border:0;border-radius:7px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
+  button:hover{filter:brightness(1.05)}
+  button.ghost{background:#eef1f5;color:#374151}
+  .grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+  .grid2>.card{margin:0}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+  th{color:var(--muted);font-weight:500;background:#fafbfc;position:sticky;top:0}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .scroll{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  tbody tr:hover{background:#f7f9fc}
+  .del{background:none;border:0;color:var(--warn);cursor:pointer;font-size:12px;padding:2px 6px}
+  .chartbox{position:relative;height:260px}
+  .muted{color:var(--muted)}
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1d2129;color:#fff;
+         padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  @media(max-width:860px){.tiles{grid-template-columns:repeat(2,1fr)}
+    .form{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Study Calendar</h1>
+  <div class="sub">Local only · data saved in this folder (data.csv)</div>
+
+  <div class="tiles">
+    <div class="tile"><div class="k">累计时长</div><div class="v" id="tTotal">–</div></div>
+    <div class="tile"><div class="k">记录条数</div><div class="v" id="tCount">–</div></div>
+    <div class="tile"><div class="k">本月时长</div><div class="v" id="tMonth">–</div></div>
+    <div class="tile"><div class="k">本月条数</div><div class="v" id="tMonthCount">–</div></div>
+  </div>
+
+  <div class="card">
+    <h2 id="formTitle">新增记录</h2>
+    <form class="form" id="form">
+      <div><label>日期</label><input type="date" id="fDate" required></div>
+      <div><label>内容</label><input id="fContent" list="contents" placeholder="AI / Unity / 面试…" required>
+        <datalist id="contents"></datalist></div>
+      <div><label>开始</label><input type="time" id="fStart"></div>
+      <div><label>结束</label><input type="time" id="fEnd"></div>
+      <div style="display:flex;gap:8px">
+        <button type="submit" id="btnSave">添加</button>
+        <button type="button" class="ghost" id="btnCancel" style="display:none">取消</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>记录</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>日期</th><th>内容</th><th>时段</th><th class="num">时长(h)</th><th class="num">月份</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>按月汇总</h2>
+      <div class="chartbox"><canvas id="chartMonth"></canvas></div>
+      <table style="margin-top:12px">
+        <thead><tr><th>月份</th><th class="num">条数</th><th class="num">时长(h)</th></tr></thead>
+        <tbody id="pivotMonth"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>按内容汇总</h2>
+      <div class="chartbox"><canvas id="chartContent"></canvas></div>
+      <table style="margin-top:12px">
+        <thead><tr><th>内容</th><th class="num">条数</th><th class="num">时长(h)</th></tr></thead>
+        <tbody id="pivotContent"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let DATA = [];
+let editing = null;
+let chartM = null, chartC = null;
+const PALETTE = ['#2f6fd0','#2a9d8f','#e9a13b','#9b6bd6','#d9485f','#6b7280','#4aa3df','#8bbf4a'];
+
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), 1800);
+}
+function fmtDate(d){
+  if(!d) return '';
+  const p = d.split('-');
+  return `${p[0]}/${Number(p[1])}/${Number(p[2])}`;
+}
+async function load(){
+  const r = await fetch('/api/records'); DATA = await r.json(); render();
+}
+function render(){
+  const today = new Date();
+  const ym = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}`;
+  const total = DATA.reduce((s,x)=>s+(+x.dur||0),0);
+  $('#tTotal').textContent = total.toFixed(1)+'h';
+  $('#tCount').textContent = DATA.length;
+  const inMonth = DATA.filter(x=>x.month===ym);
+  $('#tMonth').textContent = inMonth.reduce((s,x)=>s+(+x.dur||0),0).toFixed(1)+'h';
+  $('#tMonthCount').textContent = inMonth.length;
+
+  const tb = $('#rows'); tb.innerHTML = '';
+  const list = DATA.slice().reverse();
+  for(const r of list){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${fmtDate(r.date)}</td><td>${esc(r.content)}</td>
+      <td>${esc(r.span)}</td><td class="num">${r.dur||'–'}</td><td class="num">${r.month}</td>
+      <td style="white-space:nowrap"><button class="del" data-id="${r.id}" title="删除">删除</button></td>`;
+    tr.addEventListener('click', e=>{
+      if(e.target.classList.contains('del')) return;
+      startEdit(r);
+    });
+    tr.style.cursor='pointer';
+    tb.appendChild(tr);
+  }
+  tb.querySelectorAll('.del').forEach(b=>b.addEventListener('click', async e=>{
+    e.stopPropagation();
+    const id = +b.dataset.id;
+    if(!confirm('删除这条记录？')) return;
+    const res = await fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    DATA = await res.json(); render(); toast('已删除');
+  }));
+
+  const dl = $('#contents'); const seen = new Set();
+  dl.innerHTML = '';
+  for(const r of DATA){ if(r.content && !seen.has(r.content)){ seen.add(r.content);
+    const o=document.createElement('option'); o.value=r.content; dl.appendChild(o);} }
+
+  // pivots
+  const byM = {}, byC = {};
+  for(const r of DATA){
+    const d = +r.dur||0;
+    if(r.month){ byM[r.month] = byM[r.month]||{n:0,h:0}; byM[r.month].n++; byM[r.month].h+=d; }
+    if(r.content){ byC[r.content] = byC[r.content]||{n:0,h:0}; byC[r.content].n++; byC[r.content].h+=d; }
+  }
+  const months = Object.keys(byM).sort();
+  const pm = $('#pivotMonth'); pm.innerHTML='';
+  for(const m of months){
+    const d=document.createElement('tr');
+    d.innerHTML=`<td>${m}</td><td class="num">${byM[m].n}</td><td class="num">${byM[m].h.toFixed(1)}</td>`;
+    pm.appendChild(d);
+  }
+  const totalRow=document.createElement('tr');
+  totalRow.innerHTML=`<td><b>合计</b></td><td class="num"><b>${DATA.length}</b></td><td class="num"><b>${total.toFixed(1)}</b></td>`;
+  pm.appendChild(totalRow);
+
+  const contents = Object.keys(byC).sort((a,b)=>byC[b].h-byC[a].h);
+  const pc = $('#pivotContent'); pc.innerHTML='';
+  for(const c of contents){
+    const d=document.createElement('tr');
+    d.innerHTML=`<td>${esc(c)}</td><td class="num">${byC[c].n}</td><td class="num">${byC[c].h.toFixed(1)}</td>`;
+    pc.appendChild(d);
+  }
+
+  // charts
+  const mLabels = months, mData = months.map(m=>+byM[m].h.toFixed(1));
+  if(chartM) chartM.destroy();
+  chartM = new Chart($('#chartMonth'), {
+    type:'bar',
+    data:{labels:mLabels,datasets:[{data:mData,backgroundColor:'#2f6fd0',borderRadius:5,maxBarThickness:36}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:ctx=>` ${ctx.parsed.y} 小时`}}},
+      scales:{y:{beginAtZero:true,grid:{color:'#eef0f3'},title:{display:true,text:'小时'}},
+              x:{grid:{display:false}}}}
+  });
+  const cLabels = contents, cData = contents.map(c=>+byC[c].h.toFixed(1));
+  if(chartC) chartC.destroy();
+  chartC = new Chart($('#chartContent'), {
+    type:'doughnut',
+    data:{labels:cLabels,datasets:[{data:cData,backgroundColor:cLabels.map((_,i)=>PALETTE[i%PALETTE.length]),borderWidth:2,borderColor:'#fff'}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'58%',
+      plugins:{legend:{position:'bottom',labels:{boxWidth:10,usePointStyle:true}},
+        tooltip:{callbacks:{label:ctx=>` ${ctx.label}：${ctx.parsed} 小时`}}}}
+  });
+}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function startEdit(r){
+  editing = r.id;
+  $('#formTitle').textContent = '修改记录';
+  $('#fDate').value = r.date; $('#fContent').value = r.content;
+  const p = r.span.split('-');
+  $('#fStart').value = p[0]||''; $('#fEnd').value = p[1]||'';
+  $('#btnSave').textContent='保存修改'; $('#btnCancel').style.display='';
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function stopEdit(){
+  editing = null;
+  $('#formTitle').textContent='新增记录';
+  $('#btnSave').textContent='添加'; $('#btnCancel').style.display='none';
+  $('#fContent').value=''; $('#fStart').value=''; $('#fEnd').value='';
+  $('#fDate').value = new Date().toISOString().slice(0,10);
+}
+$('#btnCancel').addEventListener('click', e=>{e.preventDefault(); stopEdit();});
+$('#form').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const body = {date:$('#fDate').value, content:$('#fContent').value.trim(),
+                start:$('#fStart').value, end:$('#fEnd').value};
+  if(!body.date || !body.content){ toast('日期和内容要填'); return; }
+  const url = editing===null ? '/api/records' : '/api/update';
+  if(editing!==null) body.id = editing;
+  const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!res.ok){ toast('保存失败'); return; }
+  DATA = await res.json();
+  toast(editing===null?'已添加':'已保存');
+  stopEdit(); render();
+});
+$('#fDate').value = new Date().toISOString().slice(0,10);
+load();
+</script>
+</body>
+</html>
