@@ -102,6 +102,21 @@
       </table>
     </div>
   </div>
+
+  <div class="card">
+    <h2>按周汇总 <span class="muted" style="font-weight:400;font-size:12px">（周一至周日）</span></h2>
+    <div class="grid2">
+      <div>
+        <div class="chartbox"><canvas id="chartWeek"></canvas></div>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>周</th><th class="num">条数</th><th class="num">时长(h)</th></tr></thead>
+          <tbody id="pivotWeek"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -109,7 +124,7 @@
 const $ = s => document.querySelector(s);
 let DATA = [];
 let editing = null;
-let chartM = null, chartC = null;
+let chartM = null, chartC = null, chartW = null;
 const PALETTE = ['#2f6fd0','#2a9d8f','#e9a13b','#9b6bd6','#d9485f','#6b7280','#4aa3df','#8bbf4a'];
 
 function toast(msg){
@@ -120,6 +135,33 @@ function fmtDate(d){
   if(!d) return '';
   const p = d.split('-');
   return `${p[0]}/${Number(p[1])}/${Number(p[2])}`;
+}
+// 从 YYYY-MM-DD 构造本地日期，避免 new Date(str) 按 UTC 解析导致偏移
+function parseDate(s){
+  if(!s) return null;
+  const p = String(s).split('-');
+  if(p.length !== 3) return null;
+  const y = +p[0], m = +p[1], d = +p[2];
+  if(!y || !m || !d) return null;
+  const dt = new Date(y, m-1, d);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+// 周一定位：周一为一周起点，周日为终点
+function weekStart(s){
+  const dt = parseDate(s);
+  if(!dt) return null;
+  const off = (dt.getDay() + 6) % 7; // 周一=0 … 周日=6
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - off);
+}
+function ymd(dt){
+  return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+}
+function weekLabel(a, b){
+  const md = d => `${d.getMonth()+1}/${d.getDate()}`;
+  // 跨年周额外带上年份
+  return a.getFullYear() === b.getFullYear()
+    ? `${md(a)}–${md(b)}`
+    : `${a.getFullYear()}/${md(a)}–${b.getFullYear()}/${md(b)}`;
 }
 async function load(){
   const r = await fetch('/api/records'); DATA = await r.json(); render();
@@ -206,6 +248,44 @@ function render(){
     options:{responsive:true,maintainAspectRatio:false,cutout:'58%',
       plugins:{legend:{position:'bottom',labels:{boxWidth:10,usePointStyle:true}},
         tooltip:{callbacks:{label:ctx=>` ${ctx.label}：${ctx.parsed} 小时`}}}}
+  });
+
+  // 按周汇总（周一至周日）；只有开始时间的记录 dur 为空，按 0 计
+  const byW = {};
+  for(const r of DATA){
+    const ws = weekStart(r.date);
+    if(!ws) continue;
+    const key = ymd(ws);
+    byW[key] = byW[key] || {n:0, h:0, start:ws};
+    byW[key].n++;
+    byW[key].h += +r.dur || 0;
+  }
+  const wKeys = Object.keys(byW).sort();
+  const pw = $('#pivotWeek'); pw.innerHTML = '';
+  const wLabels = [], wHours = [];
+  let wEntries = 0, wSum = 0;
+  for(const k of wKeys){
+    const w = byW[k];
+    const end = new Date(w.start.getFullYear(), w.start.getMonth(), w.start.getDate()+6);
+    const label = weekLabel(w.start, end);
+    wLabels.push(label); wHours.push(+w.h.toFixed(1));
+    wEntries += w.n; wSum += w.h;
+    const d = document.createElement('tr');
+    d.innerHTML = `<td>${label}</td><td class="num">${w.n}</td><td class="num">${w.h.toFixed(1)}</td>`;
+    pw.appendChild(d);
+  }
+  const wTotal = document.createElement('tr');
+  wTotal.innerHTML = `<td><b>合计</b></td><td class="num"><b>${wEntries}</b></td><td class="num"><b>${wSum.toFixed(1)}</b></td>`;
+  pw.appendChild(wTotal);
+
+  if(chartW) chartW.destroy();
+  chartW = new Chart($('#chartWeek'), {
+    type:'bar',
+    data:{labels:wLabels,datasets:[{data:wHours,backgroundColor:'#2a9d8f',borderRadius:5,maxBarThickness:36}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:ctx=>` ${ctx.parsed.y} 小时`}}},
+      scales:{y:{beginAtZero:true,grid:{color:'#eef0f3'},title:{display:true,text:'小时'}},
+              x:{grid:{display:false},ticks:{autoSkip:true,maxRotation:0,font:{size:10}}}}}
   });
 }
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
